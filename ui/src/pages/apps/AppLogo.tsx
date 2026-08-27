@@ -24,19 +24,21 @@ interface AppLogoProps {
   brandKey?: string | null;
   logoUrl?: string | null;
   allowRemoteFallback?: boolean;
+  darkLogoUrl?: string | null;
   size?: number;
   className?: string;
 }
 
 /**
  * App icon for the gallery and connected-apps surfaces. Renders the manifest
- * favicon when available, falling back to a coloured letter tile (deterministic
- * colour per app name) when the image is missing or fails to load.
+ * official local provider mark when available, including a dark-mode variant.
+ * The deterministic letter tile is reserved for runtime image failures.
  */
 export function AppLogo({
   name,
   brandKey,
   logoUrl,
+  darkLogoUrl,
   allowRemoteFallback = true,
   size = 36,
   className,
@@ -57,14 +59,16 @@ export function AppLogo({
   const resolvedLogoUrl = localLookupComplete
     ? localAssets?.light ?? (allowRemoteFallback ? logoUrl : null)
     : null;
-  const lightLogoUrl = resolvedLogoUrl && !failedLogoUrls.has(resolvedLogoUrl)
+  const resolvedDarkLogoUrl = localLookupComplete
+    ? localAssets?.dark ?? (allowRemoteFallback ? darkLogoUrl : null)
+    : null;
+  const lightLogoUrlForRender = resolvedLogoUrl && !failedLogoUrls.has(resolvedLogoUrl)
     ? resolvedLogoUrl
     : null;
-  const requestedDarkLogoUrl = localAssets?.dark ?? null;
-  const darkLogoUrl = requestedDarkLogoUrl && !failedLogoUrls.has(requestedDarkLogoUrl)
-    ? requestedDarkLogoUrl
-    : lightLogoUrl;
-  const fallbackLogoUrl = lightLogoUrl ?? darkLogoUrl;
+  const darkLogoUrlForRender = resolvedDarkLogoUrl && !failedLogoUrls.has(resolvedDarkLogoUrl)
+    ? resolvedDarkLogoUrl
+    : lightLogoUrlForRender;
+  const fallbackLogoUrl = lightLogoUrlForRender ?? darkLogoUrlForRender;
 
   useEffect(() => {
     let active = true;
@@ -82,7 +86,7 @@ export function AppLogo({
 
   useEffect(() => {
     setFailedLogoUrls(new Set());
-  }, [resolvedLogoUrl, localAssets?.dark]);
+  }, [resolvedDarkLogoUrl, resolvedLogoUrl]);
 
   const markLogoFailed = (url: string) => {
     setFailedLogoUrls((current) => new Set(current).add(url));
@@ -94,23 +98,23 @@ export function AppLogo({
         className={cn("inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted", className)}
         style={dimension}
       >
-        {lightLogoUrl && darkLogoUrl && lightLogoUrl !== darkLogoUrl ? (
+        {lightLogoUrlForRender && darkLogoUrlForRender && lightLogoUrlForRender !== darkLogoUrlForRender ? (
           <>
             <img
-              src={lightLogoUrl}
+              src={lightLogoUrlForRender}
               alt=""
               width={size}
               height={size}
-              className="h-full w-full object-contain dark:hidden"
-              onError={() => markLogoFailed(lightLogoUrl)}
+              className="h-full w-full object-contain p-1.5 dark:hidden"
+              onError={() => markLogoFailed(lightLogoUrlForRender)}
             />
             <img
-              src={darkLogoUrl}
+              src={darkLogoUrlForRender}
               alt=""
               width={size}
               height={size}
-              className="hidden h-full w-full object-contain dark:block"
-              onError={() => markLogoFailed(darkLogoUrl)}
+              className="hidden h-full w-full object-contain p-1.5 dark:block"
+              onError={() => markLogoFailed(darkLogoUrlForRender)}
             />
           </>
         ) : (
@@ -119,7 +123,7 @@ export function AppLogo({
             alt=""
             width={size}
             height={size}
-            className="h-full w-full object-contain"
+            className="h-full w-full object-contain p-1.5"
             onError={() => markLogoFailed(fallbackLogoUrl)}
           />
         )}
@@ -130,11 +134,11 @@ export function AppLogo({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-lg font-bold text-white",
+        "inline-flex shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white",
         colorFor(name),
         className,
       )}
-      style={{ ...dimension, fontSize: Math.round(size * 0.42) }}
+      style={dimension}
       aria-hidden="true"
     >
       {letter}
