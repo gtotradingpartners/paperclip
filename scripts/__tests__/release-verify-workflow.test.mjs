@@ -29,6 +29,18 @@ test("release workflow delegates stable and canary verification to the reusable 
   assert.doesNotMatch(releaseWorkflow, /verify_(?:canary|stable):[\s\S]*?pnpm test:run(?:\n|$)/);
 });
 
+test("stacked PRs regenerate inherited manifest lockfile state", () => {
+  const prWorkflow = readWorkflow("pr.yml");
+
+  assert.match(prWorkflow, /base_ref='\$\{\{ github\.event\.pull_request\.base\.ref \}\}'/);
+  assert.match(prWorkflow, /default_branch='\$\{\{ github\.event\.repository\.default_branch \}\}'/);
+  assert.match(
+    prWorkflow,
+    /if \[ "\$base_ref" != "\$default_branch" \] \|\| printf '%s\\n' "\$changed" \| grep -Eq "\$manifest_pattern"; then/,
+    "a stacked child must regenerate the lockfile inherited from its non-default PR base",
+  );
+});
+
 test("onboard smoke container binds beyond loopback so the mapped port is reachable", () => {
   const dockerfile = readFileSync(path.join(repoRoot, "docker/Dockerfile.onboard-smoke"), "utf8");
 

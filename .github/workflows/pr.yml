@@ -91,8 +91,13 @@ jobs:
         id: regen_lockfile
         run: |
           changed="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}")"
+          base_ref='${{ github.event.pull_request.base.ref }}'
+          default_branch='${{ github.event.repository.default_branch }}'
           manifest_pattern='(^|/)package\.json$|^pnpm-workspace\.yaml$|^\.npmrc$|^pnpmfile\.(cjs|js|mjs)$|^patches/'
-          if printf '%s\n' "$changed" | grep -Eq "$manifest_pattern"; then
+          # A stacked child can inherit a manifest change from its PR base while
+          # its own delta contains no manifest. Regenerate for every non-default
+          # base so downstream jobs receive the base PR's lockfile state too.
+          if [ "$base_ref" != "$default_branch" ] || printf '%s\n' "$changed" | grep -Eq "$manifest_pattern"; then
             pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile
             echo "regenerated=1" >> "$GITHUB_OUTPUT"
           else
