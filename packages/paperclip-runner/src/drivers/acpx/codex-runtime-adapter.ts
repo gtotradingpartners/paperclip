@@ -116,24 +116,15 @@ export async function openCodexAcpxRuntime(
       },
     });
   } catch (error) {
-    let runtimeCleanupError: unknown;
-    try {
-      await runtime.close({
-        handle: provisionalPersistentHandle(options),
-        reason: "ACPX session handshake failed",
-        discardPersistentState: false,
-      });
-    } catch (cleanupError) {
-      runtimeCleanupError = cleanupError;
-    }
-    const cleanupErrors = await children.terminate();
-    if (runtimeCleanupError !== undefined || cleanupErrors.length > 0) {
+    const cleanupErrors = await cleanupFailedRuntimeOpen(
+      runtime,
+      provisionalPersistentHandle(options),
+      children,
+      "ACPX session handshake failed",
+    );
+    if (cleanupErrors.length > 0) {
       throw new AggregateError(
-        [
-          error,
-          ...(runtimeCleanupError === undefined ? [] : [runtimeCleanupError]),
-          ...cleanupErrors,
-        ],
+        [error, ...cleanupErrors],
         "ACPX session handshake and runtime cleanup failed",
       );
     }
@@ -143,24 +134,16 @@ export async function openCodexAcpxRuntime(
   try {
     return runtimePort(runtime, handle, requireIdentity(handle), children);
   } catch (error) {
-    try {
-      await runtime.close({
-        handle,
-        reason: "ACPX runtime identity validation failed",
-        discardPersistentState: false,
-      });
-    } catch (cleanupError) {
-      const processErrors = await children.terminate();
+    const cleanupErrors = await cleanupFailedRuntimeOpen(
+      runtime,
+      handle,
+      children,
+      "ACPX runtime identity validation failed",
+    );
+    if (cleanupErrors.length > 0) {
       throw new AggregateError(
-        [error, cleanupError, ...processErrors],
+        [error, ...cleanupErrors],
         "ACPX runtime identity validation and cleanup failed",
-      );
-    }
-    const processErrors = await children.terminate();
-    if (processErrors.length > 0) {
-      throw new AggregateError(
-        [error, ...processErrors],
-        "ACPX runtime identity validation and provider cleanup failed",
       );
     }
     throw error;
@@ -177,6 +160,27 @@ function provisionalPersistentHandle(
     cwd: options.cwd,
     acpxRecordId: options.providerSessionKey,
   };
+}
+
+async function cleanupFailedRuntimeOpen(
+  runtime: AcpRuntime,
+  handle: AcpRuntimeHandle,
+  children: SpawnedChildSet,
+  reason: string,
+): Promise<unknown[]> {
+  const closeError = await boundedRuntimeClose(
+    Promise.resolve().then(() =>
+      runtime.close({
+        handle,
+        reason,
+        discardPersistentState: false,
+      }),
+    ),
+    RUNTIME_CLOSE_TIMEOUT_MS,
+  );
+  const errors = await children.terminate();
+  if (closeError !== null) errors.unshift(closeError);
+  return errors;
 }
 
 function runtimePort(
