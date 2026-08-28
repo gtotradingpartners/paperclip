@@ -84,6 +84,7 @@ import {
   SANDBOX_STARTUP_SPAN_ATTRS,
 } from "@paperclipai/adapter-utils/acpx-engine/startup-timing";
 import { recordProviderPluginSpan, type ParsedTraceparent } from "../instrumentation.js";
+import { forbidden } from "../errors.js";
 
 // ---------------------------------------------------------------------------
 // SSRF protection for plugin HTTP fetch
@@ -1907,6 +1908,30 @@ export function buildHostServices(
         const companyId = ensureCompanyId(params.companyId);
         await ensurePluginAvailableForCompany(companyId);
         const { actorAgentId, actorUserId, actorRunId, originKind, surfaceVisibility, ...issueInput } = params;
+        const company = await companies.getById(companyId);
+        if (company?.agentIssueCreationMode === "grant_only") {
+          const allowed = actorAgentId
+            ? await access.hasPermission(companyId, "agent", actorAgentId, "issues:create")
+            : false;
+          if (!allowed) {
+            await logPluginActivity({
+              companyId,
+              action: "issue.creation_denied",
+              entityType: "company",
+              entityId: companyId,
+              actor: { actorAgentId, actorUserId, actorRunId },
+              details: {
+                surface: "plugin.issues.create",
+                code: "issue_creation_grant_required",
+                pluginKey,
+              },
+            });
+            throw forbidden(
+              "This company only allows explicitly authorized intake agents to create issues.",
+              { code: "issue_creation_grant_required" },
+            );
+          }
+        }
         const normalizedOriginKind = normalizePluginOriginKind(
           surfaceVisibility === "plugin_operation" && !originKind
             ? pluginOperationIssueOriginKind(pluginKey)

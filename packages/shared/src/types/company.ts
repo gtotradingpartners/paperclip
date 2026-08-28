@@ -1,5 +1,6 @@
 import type {
   CompanyStatus,
+  AgentIssueCreationMode,
   IssueThreadInteractionKind,
   IssueThreadInteractionResolverPolicy,
   PauseReason,
@@ -23,6 +24,7 @@ export interface Company {
   pausedAt: Date | null;
   issuePrefix: string;
   issueCounter: number;
+  agentIssueCreationMode: AgentIssueCreationMode;
   budgetMonthlyCents: number;
   spentMonthlyCents: number;
   attachmentMaxBytes: number;

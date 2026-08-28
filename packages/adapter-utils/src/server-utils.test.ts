@@ -18,6 +18,7 @@ import {
   selectPaperclipTaskMarkdown,
   runningProcesses,
   runChildProcess,
+  sanitizeInheritedPaperclipEnv,
   sanitizeSshRemoteEnv,
   signalRunningProcess,
   shapePaperclipWorkspaceEnvForExecution,
@@ -151,6 +152,20 @@ describe("sanitizeSshRemoteEnv", () => {
         },
       ),
     ).toEqual({ PATH: "/explicit/remote/bin" });
+  });
+});
+
+describe("sanitizeInheritedPaperclipEnv", () => {
+  it("does not expose the server auth secret to adapter children", () => {
+    expect(sanitizeInheritedPaperclipEnv({
+      BETTER_AUTH_SECRET: "server-only-secret",
+      PAPERCLIP_API_KEY: "server-run-key",
+      PAPERCLIP_RUNTIME_API_URL: "http://127.0.0.1:3210",
+      SAFE_VALUE: "visible",
+    })).toEqual({
+      PAPERCLIP_RUNTIME_API_URL: "http://127.0.0.1:3210",
+      SAFE_VALUE: "visible",
+    });
   });
 });
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   COMPANY_STATUSES,
+  AGENT_ISSUE_CREATION_MODES,
   ISSUE_THREAD_INTERACTION_RESOLVER_POLICIES,
   MAX_COMPANY_ATTACHMENT_MAX_BYTES,
 } from "../constants.js";
@@ -13,6 +14,10 @@ const attachmentMaxBytesSchema = z
   .int()
   .min(1)
   .max(MAX_COMPANY_ATTACHMENT_MAX_BYTES);
+const issuePrefixSchema = z.string().trim().regex(
+  /^[A-Z][A-Z0-9]{1,5}$/,
+  "Issue prefix must be 2-6 uppercase letters or numbers and start with a letter",
+);
 
 const interactionResolverKindGovernanceSchema = z.object({
   defaultPolicy: z.enum(ISSUE_THREAD_INTERACTION_RESOLVER_POLICIES).optional(),
@@ -29,6 +34,8 @@ export const interactionResolverGovernanceSchema = z.object({
 
 export const createCompanySchema = z.object({
   name: z.string().min(1),
+  issuePrefix: issuePrefixSchema.optional(),
+  agentIssueCreationMode: z.enum(AGENT_ISSUE_CREATION_MODES).optional().default("open"),
   description: z.string().optional().nullable(),
   budgetMonthlyCents: z.number().int().nonnegative().optional().default(0),
   attachmentMaxBytes: attachmentMaxBytesSchema.optional(),
@@ -38,6 +45,7 @@ export const createCompanySchema = z.object({
 export type CreateCompany = z.infer<typeof createCompanySchema>;
 
 export const updateCompanySchema = createCompanySchema
+  .omit({ issuePrefix: true })
   .partial()
   .extend({
     status: z.enum(COMPANY_STATUSES).optional(),

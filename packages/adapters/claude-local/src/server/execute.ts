@@ -857,9 +857,9 @@ export async function execute(ctx: AdapterExecutionContext): Promise<AdapterExec
     if (attemptInstructionsFilePath && !resumeSessionId) {
       args.push("--append-system-prompt-file", attemptInstructionsFilePath);
     }
-    if (runtimeMcpServers.length > 0) {
-      args.push("--mcp-config", effectiveMcpConfigPath, "--strict-mcp-config");
-    }
+    // An empty Paperclip-managed MCP set is deny-all. Always pass the strict
+    // config so a worker cannot fall back to user-level Claude MCP servers.
+    args.push("--mcp-config", effectiveMcpConfigPath, "--strict-mcp-config");
     args.push("--add-dir", effectivePromptBundleAddDir);
     if (extraArgs.length > 0) args.push(...extraArgs);
     return args;

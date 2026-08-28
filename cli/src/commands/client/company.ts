@@ -95,12 +95,14 @@ interface CompanyImportOptions extends BaseClientOptions {
   target?: CompanyImportTargetMode;
   companyId?: string;
   newCompanyName?: string;
+  issuePrefix?: string;
   agents?: string;
   collision?: CompanyCollisionMode;
   ref?: string;
   paperclipUrl?: string;
   yes?: boolean;
   dryRun?: boolean;
+  startActive?: boolean;
 }
 
 const DEFAULT_EXPORT_INCLUDE: CompanyPortabilityInclude = {
@@ -214,11 +216,16 @@ function normalizePortablePath(filePath: string): string {
 }
 
 function shouldIncludePortableFile(filePath: string): boolean {
+  const normalizedPath = normalizePortablePath(filePath).replace(/^\.\//, "");
   const baseName = path.basename(filePath);
   const isMarkdown = baseName.endsWith(".md");
   const isPaperclipYaml = baseName === ".paperclip.yaml" || baseName === ".paperclip.yml";
   const contentType = binaryContentTypeByExtension[path.extname(baseName).toLowerCase()];
-  return isMarkdown || isPaperclipYaml || Boolean(contentType) || isBlobStorePath(filePath);
+  // SKILL.md packages may include scripts, JSON profiles, and other runtime
+  // assets. GitHub imports already include every file under skills/; local
+  // directory and zip imports must preserve the same package semantics.
+  const isSkillPackageFile = /^skills\/(?!\.{1,2}\/)[^/]+\//.test(normalizedPath);
+  return isMarkdown || isPaperclipYaml || isSkillPackageFile || Boolean(contentType) || isBlobStorePath(filePath);
 }
 
 function findPortableExtensionPath(files: Record<string, CompanyPortabilityFileEntry>): string | null {
@@ -1647,12 +1654,14 @@ export function registerCompanyCommands(program: Command): void {
       .option("--target <mode>", "Target mode: new | existing")
       .option("-C, --company-id <id>", "Existing target company ID")
       .option("--new-company-name <name>", "Name override for --target new")
+      .option("--issue-prefix <prefix>", "Explicit 2-6 character issue prefix for --target new (for example IR)")
       .option("--agents <list>", "Comma-separated agent slugs to import, or all", "all")
       .option("--collision <mode>", "Collision strategy: rename | skip | replace", "rename")
       .option("--ref <value>", "Git ref to use for GitHub imports (branch, tag, or commit)")
       .option("--paperclip-url <url>", "Alias for --api-base on this command")
       .option("--yes", "Accept default selection and skip the pre-import confirmation prompt", false)
       .option("--dry-run", "Run preview only without applying", false)
+      .option("--start-active", "Start imported agents and routines immediately instead of paused", false)
       .action(async (fromPathOrUrl: string, opts: CompanyImportOptions) => {
         try {
           if (!opts.apiBase?.trim() && opts.paperclipUrl?.trim()) {
@@ -1688,7 +1697,12 @@ export function registerCompanyCommands(program: Command): void {
               : {
                   mode: "new_company" as const,
                   newCompanyName: opts.newCompanyName?.trim() || null,
+                  newCompanyIssuePrefix: opts.issuePrefix?.trim() || null,
                 };
+
+          if (targetPayload.mode === "existing_company" && opts.issuePrefix?.trim()) {
+            throw new Error("--issue-prefix is only supported with --target new.");
+          }
 
           if (targetPayload.mode === "existing_company" && !targetPayload.companyId) {
             throw new Error("Target existing company requires --company-id (or context default companyId).");
@@ -1749,6 +1763,7 @@ export function registerCompanyCommands(program: Command): void {
             target: targetPayload,
             agents,
             collisionStrategy: collision,
+            pauseAutomations: !opts.startActive,
           };
           let transferId: string | null = null;
           if (chunkedZip) {

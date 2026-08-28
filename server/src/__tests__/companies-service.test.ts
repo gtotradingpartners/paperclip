@@ -81,6 +81,27 @@ describeEmbeddedPostgres("companyService", () => {
     expect(rows.map((row) => row.issuePrefix).sort()).toEqual(["ARO", "AROA"]);
   });
 
+  it("uses an explicit immutable issue prefix and creation policy for a fresh company", async () => {
+    const created = await companyService(db).create({
+      name: "Intimate Rose",
+      issuePrefix: "IR",
+      agentIssueCreationMode: "grant_only",
+    });
+
+    expect(created).toMatchObject({
+      issuePrefix: "IR",
+      agentIssueCreationMode: "grant_only",
+    });
+  });
+
+  it("rejects a duplicate explicit issue prefix instead of silently changing it", async () => {
+    await companyService(db).create({ name: "First Store", issuePrefix: "IR" });
+
+    await expect(
+      companyService(db).create({ name: "Second Store", issuePrefix: "IR" }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
   it("does not auto-provision bundled built-in agents for a freshly created company", async () => {
     const created = await companyService(db).create({
       name: "Fresh Company",

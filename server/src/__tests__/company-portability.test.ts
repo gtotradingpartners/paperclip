@@ -189,12 +189,18 @@ describe("company portability", () => {
       name: "Paperclip",
       description: null,
       issuePrefix: "PAP",
+      agentIssueCreationMode: "open",
       brandColor: "#5c5fff",
       logoAssetId: null,
       logoUrl: null,
       requireBoardApprovalForNewAgents: false,
     });
     companySvc.create.mockResolvedValue({
+      id: "company-imported",
+      name: "Imported Paperclip",
+      requireBoardApprovalForNewAgents: false,
+    });
+    companySvc.update.mockResolvedValue({
       id: "company-imported",
       name: "Imported Paperclip",
       requireBoardApprovalForNewAgents: false,
@@ -1550,6 +1556,9 @@ describe("company portability", () => {
     });
 
     expect(preview.errors).toEqual([]);
+    expect(preview.warnings).not.toContainEqual(
+      expect.stringContaining("references skill paperclip, but that skill is not present"),
+    );
     expect(preview.envInputs).toEqual([
       {
         key: "ANTHROPIC_API_KEY",
@@ -2651,6 +2660,146 @@ describe("company portability", () => {
     expect(result.routines).toEqual([
       { slug: "monday-review", id: "routine-created", action: "created", title: "Monday Review", status: "active" },
     ]);
+  });
+
+  it("preserves an existing company's intake policy when a legacy bundle omits it", async () => {
+    const portability = companyPortabilityService({} as any);
+    companySvc.getById.mockResolvedValue({
+      id: "company-1",
+      name: "Protected Company",
+      agentIssueCreationMode: "grant_only",
+    });
+    companySvc.update.mockImplementation(async (_companyId, patch) => ({
+      id: "company-1",
+      name: "Legacy Import",
+      ...patch,
+    }));
+
+    await portability.importBundle({
+      source: {
+        type: "inline",
+        files: {
+          "COMPANY.md": ["---", 'name: "Legacy Import"', "---", ""].join("\n"),
+          ".paperclip.yaml": ['schema: "paperclip/v1"', "company:", '  brandColor: "#123456"', ""].join("\n"),
+        },
+      },
+      include: { company: true, agents: false, projects: false, issues: false, skills: false },
+      target: { mode: "existing_company", companyId: "company-1" },
+      agents: [],
+      collisionStrategy: "rename",
+    }, "user-1");
+
+    expect(companySvc.update).toHaveBeenCalled();
+    for (const [, patch] of companySvc.update.mock.calls) {
+      expect(patch).not.toHaveProperty("agentIssueCreationMode");
+    }
+  });
+
+  it("refuses to relax grant-only intake through an existing-company import", async () => {
+    const portability = companyPortabilityService({} as any);
+    companySvc.getById.mockResolvedValue({
+      id: "company-1",
+      name: "Protected Company",
+      agentIssueCreationMode: "grant_only",
+    });
+
+    await expect(portability.importBundle({
+      source: {
+        type: "inline",
+        files: {
+          "COMPANY.md": ["---", 'name: "Unsafe Import"', "---", ""].join("\n"),
+          ".paperclip.yaml": [
+            'schema: "paperclip/v1"',
+            "company:",
+            "  agentIssueCreationMode: open",
+            "",
+          ].join("\n"),
+        },
+      },
+      include: { company: true, agents: false, projects: false, issues: false, skills: false },
+      target: { mode: "existing_company", companyId: "company-1" },
+      agents: [],
+      collisionStrategy: "rename",
+    }, "user-1")).rejects.toThrow("cannot relax");
+
+    expect(companySvc.update).not.toHaveBeenCalled();
+  });
+
+  it("generates a new prefix when a cloned bundle's embedded prefix conflicts", async () => {
+    const portability = companyPortabilityService({} as any);
+    companySvc.create
+      .mockRejectedValueOnce(Object.assign(new Error("prefix conflict"), { status: 409 }))
+      .mockResolvedValueOnce({
+        id: "company-imported",
+        name: "Intimate Rose Clone",
+        issuePrefix: "INR",
+        agentIssueCreationMode: "grant_only",
+      });
+
+    const result = await portability.importBundle({
+      source: {
+        type: "inline",
+        files: {
+          "COMPANY.md": ["---", 'name: "Intimate Rose Clone"', "---", ""].join("\n"),
+          ".paperclip.yaml": [
+            'schema: "paperclip/v1"',
+            "company:",
+            "  issuePrefix: IR",
+            "  agentIssueCreationMode: grant_only",
+            "",
+          ].join("\n"),
+        },
+      },
+      include: { company: true, agents: false, projects: false, issues: false, skills: false },
+      target: { mode: "new_company" },
+      agents: [],
+      collisionStrategy: "rename",
+    }, "user-1");
+
+    expect(companySvc.create).toHaveBeenNthCalledWith(1, expect.objectContaining({ issuePrefix: "IR" }));
+    expect(companySvc.create).toHaveBeenNthCalledWith(2, expect.objectContaining({ issuePrefix: undefined }));
+    expect(result.warnings.join(" ")).toContain("already in use");
+  });
+
+  it("rejects an invalid issue prefix declared by a portable package", async () => {
+    const portability = companyPortabilityService({} as any);
+
+    await expect(portability.previewImport({
+      source: {
+        type: "inline",
+        files: {
+          "COMPANY.md": ["---", 'name: "Invalid Prefix"', "---", ""].join("\n"),
+          ".paperclip.yaml": ['schema: "paperclip/v1"', "company:", '  issuePrefix: "not-valid"', ""].join("\n"),
+        },
+      },
+      include: { company: true, agents: false, projects: false, issues: false, skills: false },
+      target: { mode: "new_company" },
+      agents: [],
+      collisionStrategy: "rename",
+    })).rejects.toThrow("issuePrefix");
+  });
+
+  it("rejects an invalid issue creation mode declared by a portable package", async () => {
+    const portability = companyPortabilityService({} as any);
+
+    await expect(portability.previewImport({
+      source: {
+        type: "inline",
+        files: {
+          "COMPANY.md": ["---", 'name: "Invalid Mode"', "---", ""].join("\n"),
+          ".paperclip.yaml": [
+            'schema: "paperclip/v1"',
+            "company:",
+            "  agentIssueCreationMode: grantonly",
+            "",
+          ].join("\n"),
+        },
+      },
+      include: { company: true, agents: false, projects: false, issues: false, skills: false },
+      target: { mode: "new_company" },
+      agents: [],
+      collisionStrategy: "rename",
+    })).rejects.toThrow("agentIssueCreationMode");
   });
 
   it("migrates legacy schedule.recurrence imports into routine triggers", async () => {

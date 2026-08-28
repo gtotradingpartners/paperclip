@@ -1011,6 +1011,7 @@ export const PERMISSION_KEYS = [
   "inbox:manage",
   "users:invite",
   "users:manage_permissions",
+  "issues:create",
   "tasks:assign",
   "tasks:assign_scope",
   "tasks:manage_active_checkouts",
@@ -1018,6 +1019,9 @@ export const PERMISSION_KEYS = [
   "joins:approve",
 ] as const;
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
+
+export const AGENT_ISSUE_CREATION_MODES = ["open", "grant_only"] as const;
+export type AgentIssueCreationMode = (typeof AGENT_ISSUE_CREATION_MODES)[number];
 
 export const TOOL_APPLICATION_TYPES = ["mcp_http", "mcp_stdio", "paperclip_plugin", "a2a"] as const;
 export type ToolApplicationType = (typeof TOOL_APPLICATION_TYPES)[number];

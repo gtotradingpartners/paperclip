@@ -181,7 +181,8 @@ describe("agent auth middleware", () => {
     });
     const token = createLocalAgentJwt(agentId, companyId, "codex_local", runId, "user-claim");
 
-    const res = await request(createApp(db))
+    const app = createApp(db);
+    const res = await request(app)
       .get("/actor")
       .set("Authorization", `Bearer ${token}`)
       .set("X-Paperclip-Run-Id", runId);
@@ -211,7 +212,8 @@ describe("agent auth middleware", () => {
       issueId,
     });
 
-    const res = await request(createApp(db))
+    const app = createApp(db);
+    const res = await request(app)
       .get("/actor")
       .set("Authorization", `Bearer ${token}`)
       .set("X-Paperclip-Run-Id", runId);
@@ -237,7 +239,8 @@ describe("agent auth middleware", () => {
     });
     const token = createLocalAgentJwt(agentId, companyId, "codex_local", runId, "user-claim");
 
-    const res = await request(createApp(db))
+    const app = createApp(db);
+    const res = await request(app)
       .get("/actor")
       .set("Authorization", `Bearer ${token}`)
       .set("X-Paperclip-Run-Id", spoofedRunId);
@@ -255,6 +258,48 @@ describe("agent auth middleware", () => {
       runId,
       details: { claimRunId: runId, headerRunId: spoofedRunId },
     });
+  });
+
+  it("ignores a non-UUID client run label and keeps the signed JWT run id", async () => {
+    const companyId = randomUUID();
+    const agentId = randomUUID();
+    const runId = randomUUID();
+    const { db, activity } = createDbState({
+      agent: { id: agentId, companyId },
+      run: { id: runId, companyId, agentId, responsibleUserId: "user-claim" },
+    });
+    const token = createLocalAgentJwt(agentId, companyId, "codex_local", runId, "user-claim");
+
+    const app = createApp(db);
+    const res = await request(app)
+      .get("/actor")
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Paperclip-Run-Id", "hermes-nightly");
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      type: "agent",
+      runId,
+      source: "agent_jwt",
+    });
+    expect(activity).toHaveLength(1);
+    expect(activity[0]).toMatchObject({
+      companyId,
+      actorType: "agent",
+      actorId: agentId,
+      action: "auth.agent_run_header_label_ignored",
+      entityType: "heartbeat_run",
+      entityId: runId,
+      runId,
+      details: { claimRunId: runId, headerLabel: "hermes-nightly" },
+    });
+
+    const repeated = await request(app)
+      .get("/actor")
+      .set("Authorization", `Bearer ${token}`)
+      .set("X-Paperclip-Run-Id", "hermes-nightly");
+    expect(repeated.status).toBe(200);
+    expect(activity).toHaveLength(1);
   });
 
   it("falls back to the run row responsible user for legacy claim-less agent JWTs", async () => {

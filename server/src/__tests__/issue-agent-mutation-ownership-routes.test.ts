@@ -1281,6 +1281,93 @@ describe("agent issue mutation checkout ownership", () => {
     );
   });
 
+  it.each([
+    [
+      "root issue",
+      (app: express.Express) => request(app)
+        .post(`/api/companies/${companyId}/issues`)
+        .send({ title: "Unapproved root issue" }),
+    ],
+    [
+      "child issue",
+      (app: express.Express) => request(app)
+        .post(`/api/issues/${issueId}/children`)
+        .send({ title: "Unapproved child issue" }),
+    ],
+    [
+      "accepted-plan decomposition",
+      (app: express.Express) => request(app)
+        .post(`/api/issues/${issueId}/accepted-plan-decompositions`)
+        .send({
+          acceptedPlanRevisionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          children: [{ title: "Unapproved plan child" }],
+        }),
+    ],
+  ])("denies agent-created %s when the company requires an explicit intake grant", async (_name, sendRequest) => {
+    mockCompanyService.getById.mockResolvedValue({
+      id: companyId,
+      issuePrefix: "IR",
+      agentIssueCreationMode: "grant_only",
+    });
+    mockAccessService.hasPermission.mockResolvedValue(false);
+
+    const res = await sendRequest(await createApp(ownerActor()));
+
+    expect(res.status, JSON.stringify(res.body)).toBe(403);
+    expect(res.body.code).toBe("issue_creation_grant_required");
+    expect(res.body.details.remediation).toContain("follow-up candidate");
+    expect(mockIssueService.create).not.toHaveBeenCalled();
+    expect(mockIssueService.createChild).not.toHaveBeenCalled();
+    expect(mockIssueService.decomposeAcceptedPlan).not.toHaveBeenCalled();
+    expect(mockLogActivity).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        companyId,
+        action: "issue.creation_denied",
+        entityType: "company",
+        entityId: companyId,
+      }),
+    );
+  });
+
+  it("allows an explicitly granted Router agent to create issues in grant-only mode", async () => {
+    mockCompanyService.getById.mockResolvedValue({
+      id: companyId,
+      issuePrefix: "IR",
+      agentIssueCreationMode: "grant_only",
+    });
+    mockAccessService.hasPermission.mockResolvedValue(true);
+
+    const res = await request(await createApp(ownerActor()))
+      .post(`/api/companies/${companyId}/issues`)
+      .send({ title: "Admitted business outcome" });
+
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(mockAccessService.hasPermission).toHaveBeenCalledWith(
+      companyId,
+      "agent",
+      ownerAgentId,
+      "issues:create",
+    );
+    expect(mockIssueService.create).toHaveBeenCalled();
+  });
+
+  it("keeps board issue creation available in grant-only mode", async () => {
+    mockCompanyService.getById.mockResolvedValue({
+      id: companyId,
+      issuePrefix: "IR",
+      agentIssueCreationMode: "grant_only",
+    });
+
+    const res = await request(await createApp(boardActor()))
+      .post(`/api/companies/${companyId}/issues`)
+      .send({ title: "Board-admitted business outcome" });
+
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(mockAccessService.hasPermission).not.toHaveBeenCalled();
+    expect(mockIssueService.create).toHaveBeenCalled();
+  });
+
   it("preserves explicit workspace choices on agent-created root issues", async () => {
     const app = await createApp(
       ownerActor(),

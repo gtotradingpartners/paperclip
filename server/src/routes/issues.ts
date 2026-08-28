@@ -2816,6 +2816,54 @@ export function issueRoutes(
   const feedbackExportService = opts?.feedbackExportService;
   const environmentsSvc = environmentService(db);
 
+  async function assertIssueCreationPolicyAllowed(
+    req: Request,
+    res: Response,
+    companyId: string,
+    surface: string,
+  ) {
+    if (req.actor.type !== "agent") return true;
+
+    const company = await companiesSvc.getById(companyId);
+    if (!company) {
+      res.status(404).json({ error: "Company not found" });
+      return false;
+    }
+    if (company.agentIssueCreationMode !== "grant_only") return true;
+
+    const agentId = req.actor.agentId ?? null;
+    const allowed = agentId
+      ? await access.hasPermission(companyId, "agent", agentId, "issues:create")
+      : false;
+    if (allowed) return true;
+
+    const actor = getActorInfo(req);
+    await logActivity(db, {
+      companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      runId: actor.runId,
+      agentApiKeyId: actor.agentApiKeyId,
+      action: "issue.creation_denied",
+      entityType: "company",
+      entityId: companyId,
+      details: {
+        surface,
+        code: "issue_creation_grant_required",
+        remediation: "Add the finding as a follow-up candidate on the current issue for Router review.",
+      },
+    });
+    res.status(403).json({
+      error: "This company only allows explicitly authorized intake agents to create issues.",
+      code: "issue_creation_grant_required",
+      details: {
+        remediation: "Add the finding as a follow-up candidate on the current issue. The Store Router decides whether it becomes new work.",
+      },
+    });
+    return false;
+  }
+
   async function queueTaskWatchdogEvaluation(issue: { id: string; companyId: string }, runId?: string | null) {
     await taskWatchdogsSvc
       .reconcileForIssueAndAncestors(issue.companyId, issue.id, { runId: runId ?? null })
@@ -4336,6 +4384,9 @@ export function issueRoutes(
     selectedClientKeys: string[] | undefined,
   ) {
     if (req.actor.type !== "agent") return true;
+    if (!(await assertIssueCreationPolicyAllowed(req, res, issue.companyId, "issues.interactions.suggest_tasks"))) {
+      return false;
+    }
     const { selectedTasks } = resolveSelectedSuggestedTasks({ interaction, selectedClientKeys });
     for (const task of selectedTasks) {
       const explicitParentIssueId = task.parentId ?? interaction.payload.defaultParentId ?? issue.id;
@@ -8055,6 +8106,7 @@ export function issueRoutes(
   router.post("/companies/:companyId/issues", applyCreateIssueStatusDefault, validate(createIssueSchema), async (req, res) => {
     const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
+    if (!(await assertIssueCreationPolicyAllowed(req, res, companyId, "issues.create"))) return;
     if (isSkillTestScopedActor(req)) {
       res.status(403).json({
         error: "Skill-test run tokens cannot create issues.",
@@ -8393,6 +8445,7 @@ export function issueRoutes(
     const parentId = req.params.id as string;
     const parent = await getAccessibleResource(req, res, svc.getById(parentId), "Parent issue not found");
     if (!parent) return;
+    if (!(await assertIssueCreationPolicyAllowed(req, res, parent.companyId, "issues.children.create"))) return;
     if (!isTaskBridgeKeyActor(req) && !(await assertIssueWriteInfluenceAllowed(req, res, parent))) return;
     if (!(await assertTaskWatchdogCreateIssueAllowed(req, res, parent.companyId, parent))) return;
     if (await assertLowTrustControlPlaneDenied(req, res, parent.companyId, parent)) return;
@@ -8575,6 +8628,7 @@ export function issueRoutes(
     const sourceIssueId = req.params.id as string;
     const sourceIssue = await getAccessibleResource(req, res, svc.getById(sourceIssueId), "Issue not found");
     if (!sourceIssue) return;
+    if (!(await assertIssueCreationPolicyAllowed(req, res, sourceIssue.companyId, "issues.accepted_plan_decomposition"))) return;
     if (!(await assertAgentIssueMutationAllowed(req, res, sourceIssue))) return;
 
     const requestedChildren = [];

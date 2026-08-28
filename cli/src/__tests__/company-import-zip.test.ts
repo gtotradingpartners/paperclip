@@ -25,6 +25,10 @@ describe("resolveInlineSourceFromPath", () => {
         "COMPANY.md": "# Company\n",
         ".paperclip.yaml": "schema: paperclip/v1\n",
         "agents/ceo/AGENT.md": "# CEO\n",
+        "skills/regression/scripts/run.mjs": "console.log('ok');\n",
+        "skills/regression/references/profile.json": "{\"store\":\"example\"}\n",
+        "notes/skills/untrusted/run.sh": "do-not-import\n",
+        "skills/../untrusted/run.sh": "do-not-import\n",
         "blobs/4f2d1c9a": blobBytes,
         "notes/todo.txt": "ignore me\n",
       },
@@ -40,6 +44,8 @@ describe("resolveInlineSourceFromPath", () => {
         "COMPANY.md": "# Company\n",
         ".paperclip.yaml": "schema: paperclip/v1\n",
         "agents/ceo/AGENT.md": "# CEO\n",
+        "skills/regression/scripts/run.mjs": "console.log('ok');\n",
+        "skills/regression/references/profile.json": "{\"store\":\"example\"}\n",
         "blobs/4f2d1c9a": {
           encoding: "base64",
           data: Buffer.from(blobBytes).toString("base64"),
@@ -47,5 +53,7 @@ describe("resolveInlineSourceFromPath", () => {
         },
       },
     });
+    expect(resolved.files).not.toHaveProperty("notes/skills/untrusted/run.sh");
+    expect(resolved.files).not.toHaveProperty("skills/../untrusted/run.sh");
   });
 });

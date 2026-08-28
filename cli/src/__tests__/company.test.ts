@@ -346,6 +346,8 @@ describe("renderCompanyImportPreview", () => {
         company: {
           path: "COMPANY.md",
           name: "Source Co",
+          issuePrefix: "SRC",
+          agentIssueCreationMode: "open",
           description: null,
           attachmentMaxBytes: null,
           brandColor: null,
@@ -583,6 +585,8 @@ describe("import selection catalog", () => {
         company: {
           path: "COMPANY.md",
           name: "Source Co",
+          issuePrefix: "SRC",
+          agentIssueCreationMode: "open",
           description: null,
           attachmentMaxBytes: null,
           brandColor: null,
@@ -760,6 +764,8 @@ describe("import selection catalog", () => {
         company: {
           path: "COMPANY.md",
           name: "Source Co",
+          issuePrefix: "SRC",
+          agentIssueCreationMode: "open",
           description: null,
           attachmentMaxBytes: null,
           brandColor: null,

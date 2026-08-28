@@ -509,11 +509,43 @@ IMPORTANT: **NEVER ASK A HUMAN TO DO WHAT AN AGENT COULD DO**. If you need to es
 
 ## Comment Style (Required)
 
-When posting issue comments or writing issue descriptions, use concise markdown with:
+When posting issue comments or writing issue descriptions, lead with a
+human-readable explanation before logs, JSON, stack traces, or raw tool output.
+If the operator cannot understand the status on a phone, the comment is not done.
+
+For substantive issue descriptions, handoffs, reviews, QA reports, blockers,
+and approval requests, use this order:
+
+```md
+## Summary
+One or two sentences: what is wrong, what changed, or what decision is needed.
+
+## Why It Matters
+The practical risk: revenue, customer impact, data integrity, security,
+compliance, deploy risk, or operational friction.
+
+## Evidence
+- Concrete observation with URL, ticket, command, file, screenshot, metric, or source document.
+- Explain any technical label in plain English the first time it appears.
+
+## Recommended Next Step
+One owner and one action. If there are options, recommend one and say why.
+
+## Done When
+The smallest observable condition that proves the work is complete.
+
+## Technical Details
+Only include JSON, logs, stack traces, schemas, raw command output, or internal validation paths here.
+```
+
+For tiny progress notes, use concise markdown with:
 
 - a short status line
 - bullets for what changed / what is blocked
 - links to related entities when available
+
+Do not start with raw JSON. Do not use unexplained technical labels. Pair every
+necessary technical term with a short plain-language meaning.
 
 **Ticket references are links (required):** If you mention another issue identifier such as `PAP-224`, `ZED-24`, or any `{PREFIX}-{NUMBER}` ticket id inside a comment body or issue description, wrap it in a Markdown link:
 

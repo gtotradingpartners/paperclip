@@ -1,5 +1,6 @@
 import type { InteractionResolverGovernance } from "@paperclipai/shared";
-import { pgTable, uuid, text, integer, timestamp, boolean, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { pgTable, uuid, text, integer, timestamp, boolean, jsonb, uniqueIndex, check } from "drizzle-orm/pg-core";
 
 export const companies = pgTable(
   "companies",
@@ -12,6 +13,10 @@ export const companies = pgTable(
     pausedAt: timestamp("paused_at", { withTimezone: true }),
     issuePrefix: text("issue_prefix").notNull().default("PAP"),
     issueCounter: integer("issue_counter").notNull().default(0),
+    agentIssueCreationMode: text("agent_issue_creation_mode")
+      .$type<"open" | "grant_only">()
+      .notNull()
+      .default("open"),
     budgetMonthlyCents: integer("budget_monthly_cents").notNull().default(0),
     spentMonthlyCents: integer("spent_monthly_cents").notNull().default(0),
     attachmentMaxBytes: integer("attachment_max_bytes")
@@ -37,5 +42,9 @@ export const companies = pgTable(
   },
   (table) => ({
     issuePrefixUniqueIdx: uniqueIndex("companies_issue_prefix_idx").on(table.issuePrefix),
+    agentIssueCreationModeCheck: check(
+      "companies_agent_issue_creation_mode_check",
+      sql`${table.agentIssueCreationMode} in ('open', 'grant_only')`,
+    ),
   }),
 );

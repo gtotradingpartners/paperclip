@@ -1204,6 +1204,7 @@ export function recoveryService(db: Db, deps: { enqueueWakeup: RecoveryWakeup })
         identifier: issues.identifier,
         status: issues.status,
         createdByAgentId: issues.createdByAgentId,
+        responsibleUserId: issues.responsibleUserId,
       })
       .from(issueRelations)
       .innerJoin(issues, eq(issueRelations.issueId, issues.id))
@@ -1245,10 +1246,52 @@ export function recoveryService(db: Db, deps: { enqueueWakeup: RecoveryWakeup })
       }
 
       const relations = await issuesSvc.getRelationSummaries(candidate.id);
+      let recoveryAgent: typeof creatorAgent | null = creatorAgent;
+      let recoveryUserId: string | null = null;
+      const creatorOwnsBlockedWork = relations.blocks.some(
+        (blockedIssue) => blockedIssue.assigneeAgentId === creatorAgentId,
+      );
+      if (creatorOwnsBlockedWork) {
+        const manager = creatorAgent.reportsTo ? await getAgent(creatorAgent.reportsTo) : null;
+        const managerOwnsBlockedWork = manager
+          ? relations.blocks.some((blockedIssue) => blockedIssue.assigneeAgentId === manager.id)
+          : false;
+        if (
+          !manager
+          || manager.id === creatorAgentId
+          || manager.companyId !== candidate.companyId
+          || managerOwnsBlockedWork
+          || !(await isAgentInvokable(manager))
+        ) {
+          recoveryAgent = null;
+          recoveryUserId = candidate.responsibleUserId;
+          if (!recoveryUserId) {
+            skipped += 1;
+            await logActivity(db, {
+              companyId: candidate.companyId,
+              actorType: "system",
+              actorId: "system",
+              agentId: null,
+              runId: null,
+              action: "issue.orphan_blocker_recovery_skipped",
+              entityType: "issue",
+              entityId: candidate.id,
+              details: {
+                identifier: candidate.identifier,
+                reason: "independent_reviewer_and_responsible_user_unavailable",
+                creatorAgentId,
+              },
+            });
+            continue;
+          }
+        } else {
+          recoveryAgent = manager;
+        }
+      }
       const blockingLinks = formatIssueLinksForComment(relations.blocks);
       const updated = await issuesSvc.update(candidate.id, {
-        assigneeAgentId: creatorAgent.id,
-        assigneeUserId: null,
+        assigneeAgentId: recoveryAgent?.id ?? null,
+        assigneeUserId: recoveryUserId,
       });
       if (!updated) {
         skipped += 1;
@@ -1262,8 +1305,14 @@ export function recoveryService(db: Db, deps: { enqueueWakeup: RecoveryWakeup })
           "",
           `Paperclip found this issue is blocking ${blockingLinks} but had no assignee, so no heartbeat could pick it up.`,
           "",
-          "- Assigned it back to the agent that created the blocker.",
-          "- Next action: resolve this blocker or reassign it to the right owner.",
+          creatorOwnsBlockedWork
+            ? "- The creator owns the blocked work, so assigning this blocker back would break independent review."
+            : "- Assigned it back to the agent that created the blocker.",
+          recoveryAgent && creatorOwnsBlockedWork
+            ? "- Assigned it to the creator's manager to route to an eligible independent owner."
+            : recoveryUserId
+              ? "- No eligible manager was available, so it was assigned to the responsible user for an explicit routing decision."
+            : "- Next action: resolve this blocker or reassign it to the right owner.",
         ].join("\n"),
         {},
       );
@@ -1279,12 +1328,19 @@ export function recoveryService(db: Db, deps: { enqueueWakeup: RecoveryWakeup })
         entityId: candidate.id,
         details: {
           identifier: candidate.identifier,
-          assigneeAgentId: creatorAgent.id,
+          assigneeAgentId: recoveryAgent?.id ?? null,
+          assigneeUserId: recoveryUserId,
           source: "recovery.reconcile_unassigned_blocking_issue",
         },
       });
 
-      const queued = await deps.enqueueWakeup(creatorAgent.id, {
+      if (!recoveryAgent) {
+        assigned += 1;
+        issueIds.push(candidate.id);
+        continue;
+      }
+
+      const queued = await deps.enqueueWakeup(recoveryAgent.id, {
         source: "automation",
         triggerDetail: "system",
         reason: "issue_assigned",

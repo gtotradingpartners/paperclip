@@ -1,6 +1,6 @@
 import type { AgentEnvConfig } from "./secrets.js";
 import type { RoutineVariable } from "./routine.js";
-import type { IssueCommentAuthorType, PermissionKey } from "../constants.js";
+import type { AgentIssueCreationMode, IssueCommentAuthorType, PermissionKey } from "../constants.js";
 import type { IssueCommentMetadata, IssueCommentPresentation } from "./issue.js";
 
 export interface CompanyPortabilityInclude {
@@ -33,6 +33,8 @@ export type CompanyPortabilityFileEntry =
 export interface CompanyPortabilityCompanyManifestEntry {
   path: string;
   name: string;
+  issuePrefix: string | null;
+  agentIssueCreationMode?: AgentIssueCreationMode;
   description: string | null;
   brandColor: string | null;
   logoPath: string | null;

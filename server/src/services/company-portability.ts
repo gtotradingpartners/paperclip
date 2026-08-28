@@ -3099,6 +3099,23 @@ function buildManifestFromPackageFiles(
     company: {
       path: resolvedCompanyPath,
       name: companyName,
+      issuePrefix: (() => {
+        const value = asString(paperclipCompany.issuePrefix);
+        if (value && !/^[A-Z][A-Z0-9]{1,5}$/.test(value)) {
+          throw unprocessable("Company issuePrefix must be 2-6 uppercase letters or numbers and start with a letter.");
+        }
+        return value;
+      })(),
+      agentIssueCreationMode:
+        paperclipCompany.agentIssueCreationMode === "grant_only"
+          ? "grant_only"
+          : paperclipCompany.agentIssueCreationMode === "open"
+            ? "open"
+            : paperclipCompany.agentIssueCreationMode === undefined
+              ? undefined
+              : (() => {
+                  throw unprocessable("Company agentIssueCreationMode must be 'open' or 'grant_only'.");
+                })(),
       description: asString(companyFrontmatter.description),
       brandColor: asString(paperclipCompany.brandColor),
       logoPath: asString(paperclipCompany.logoPath) ?? asString(paperclipCompany.logo),
@@ -4588,6 +4605,8 @@ export function companyPortabilityService(db: Db, storage?: StorageService) {
         schema: "paperclip/v1",
         schemaVersion: BUNDLE_SCHEMA_VERSION,
         company: stripEmptyValues({
+          issuePrefix: company.issuePrefix,
+          agentIssueCreationMode: company.agentIssueCreationMode,
           brandColor: company.brandColor ?? null,
           logoPath: companyLogoPath,
           attachmentMaxBytes: company.attachmentMaxBytes,
@@ -4754,7 +4773,15 @@ export function companyPortabilityService(db: Db, storage?: StorageService) {
       warnings.push("No agents selected for import.");
     }
 
-    const availableSkillKeys = new Set(source.manifest.skills.map((skill) => skill.key));
+    // Company creation installs Paperclip's coordination skill automatically.
+    // Export intentionally omits managed built-ins, so portable agents may
+    // reference either its friendly slug or canonical key without requiring a
+    // duplicate copy in the package.
+    const availableSkillKeys = new Set([
+      ...source.manifest.skills.map((skill) => skill.key),
+      "paperclip",
+      "paperclipai/paperclip/paperclip",
+    ]);
     const availableSkillSlugs = new Map<string, CompanyPortabilitySkillManifestEntry[]>();
     for (const skill of source.manifest.skills) {
       const existing = availableSkillSlugs.get(skill.slug) ?? [];
@@ -5146,6 +5173,7 @@ export function companyPortabilityService(db: Db, storage?: StorageService) {
     let targetCompany: {
       id: string;
       name: string;
+      agentIssueCreationMode?: "open" | "grant_only" | null;
       requireBoardApprovalForNewAgents?: boolean | null;
       attachmentMaxBytes?: number | null;
     } | null = null;
@@ -5166,8 +5194,13 @@ export function companyPortabilityService(db: Db, storage?: StorageService) {
         sourceManifest.company?.name ??
         sourceManifest.source?.companyName ??
         "Imported Company";
-      const created = await companies.create({
+      const explicitIssuePrefix = asString(input.target.newCompanyIssuePrefix);
+      const manifestIssuePrefix = sourceManifest.company?.issuePrefix ?? undefined;
+      const createInput = {
         name: companyName,
+        issuePrefix: explicitIssuePrefix ?? manifestIssuePrefix,
+        agentIssueCreationMode:
+          sourceManifest.company?.agentIssueCreationMode ?? "open",
         description: include.company ? (sourceManifest.company?.description ?? null) : null,
         brandColor: include.company ? (sourceManifest.company?.brandColor ?? null) : null,
         attachmentMaxBytes: include.company
@@ -5188,7 +5221,18 @@ export function companyPortabilityService(db: Db, storage?: StorageService) {
         feedbackDataSharingTermsVersion: include.company
           ? (sourceManifest.company?.feedbackDataSharingTermsVersion ?? null)
           : null,
-      });
+      };
+      let created;
+      try {
+        created = await companies.create(createInput);
+      } catch (error) {
+        const status = typeof error === "object" && error !== null ? (error as { status?: unknown }).status : null;
+        if (status !== 409 || explicitIssuePrefix || !manifestIssuePrefix) throw error;
+        warnings.push(
+          `Issue prefix ${manifestIssuePrefix} is already in use; the cloned company received a new generated prefix. Use --issue-prefix to require an exact prefix.`,
+        );
+        created = await companies.create({ ...createInput, issuePrefix: undefined });
+      }
       if (mode === "agent_safe" && options?.sourceCompanyId) {
         await access.copyActiveUserMemberships(options.sourceCompanyId, created.id);
       } else {
@@ -5207,11 +5251,22 @@ export function companyPortabilityService(db: Db, storage?: StorageService) {
       targetCompany = await companies.getById(input.target.companyId);
       if (!targetCompany) throw notFound("Target company not found");
       if (include.company && sourceManifest.company && mode === "board_full") {
+        if (
+          targetCompany.agentIssueCreationMode === "grant_only"
+          && sourceManifest.company.agentIssueCreationMode === "open"
+        ) {
+          throw unprocessable(
+            "Import cannot relax an existing company's issue creation policy from grant_only to open.",
+          );
+        }
         const updated = await companies.update(targetCompany.id, {
           name: sourceManifest.company.name,
           description: sourceManifest.company.description,
           brandColor: sourceManifest.company.brandColor,
           attachmentMaxBytes: sourceManifest.company.attachmentMaxBytes ?? undefined,
+          ...(sourceManifest.company.agentIssueCreationMode !== undefined
+            ? { agentIssueCreationMode: sourceManifest.company.agentIssueCreationMode }
+            : {}),
           requireBoardApprovalForNewAgents: sourceManifest.company.requireBoardApprovalForNewAgents,
           feedbackDataSharingEnabled: sourceManifest.company.feedbackDataSharingEnabled,
           feedbackDataSharingConsentAt: sourceManifest.company.feedbackDataSharingConsentAt

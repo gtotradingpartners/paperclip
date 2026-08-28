@@ -158,6 +158,54 @@ async function auditAgentJwtRunHeaderMismatch(
   }
 }
 
+async function auditIgnoredAgentRunLabel(
+  db: Db,
+  input: { companyId: string; agentId: string; claimRunId: string; headerLabel: string; method: string; url: string },
+) {
+  try {
+    await db.insert(activityLog).values({
+      companyId: input.companyId,
+      actorType: "agent",
+      actorId: input.agentId,
+      action: "auth.agent_run_header_label_ignored",
+      entityType: "heartbeat_run",
+      entityId: input.claimRunId,
+      ...(isUuidLike(input.agentId) ? { agentId: input.agentId } : {}),
+      ...(isUuidLike(input.claimRunId) ? { runId: input.claimRunId } : {}),
+      details: {
+        claimRunId: input.claimRunId,
+        headerLabel: input.headerLabel,
+        method: input.method,
+        url: input.url,
+      },
+    });
+  } catch (err) {
+    logger.warn(
+      { err, companyId: input.companyId, agentId: input.agentId, claimRunId: input.claimRunId },
+      "Failed to audit ignored non-UUID agent run header label",
+    );
+  }
+}
+
+const ignoredAgentRunLabelAuditKeys = new Map<string, true>();
+const MAX_IGNORED_AGENT_RUN_LABEL_AUDIT_KEYS = 5_000;
+
+function shouldAuditIgnoredAgentRunLabel(input: {
+  companyId: string;
+  agentId: string;
+  claimRunId: string;
+  headerLabel: string;
+}) {
+  const key = `${input.companyId}:${input.agentId}:${input.claimRunId}:${input.headerLabel}`;
+  if (ignoredAgentRunLabelAuditKeys.has(key)) return false;
+  ignoredAgentRunLabelAuditKeys.set(key, true);
+  if (ignoredAgentRunLabelAuditKeys.size > MAX_IGNORED_AGENT_RUN_LABEL_AUDIT_KEYS) {
+    const oldest = ignoredAgentRunLabelAuditKeys.keys().next().value;
+    if (oldest) ignoredAgentRunLabelAuditKeys.delete(oldest);
+  }
+  return true;
+}
+
 async function auditAgentKeyMissingResponsibleUser(
   db: Db,
   input: { companyId: string; agentId: string; keyId: string; method: string; url: string },
@@ -205,6 +253,10 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
         : { type: "none", source: "none" };
 
     const runIdHeader = req.header("x-paperclip-run-id");
+    // This value is persisted into UUID columns. Board clients and external
+    // bridges sometimes send a request label here; ignore those labels instead
+    // of turning an otherwise valid write into a database error.
+    const runId = isUuidLike(runIdHeader) ? runIdHeader : undefined;
 
     const authHeader = req.header("authorization");
     if (!authHeader?.toLowerCase().startsWith("bearer ")) {
@@ -213,7 +265,7 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
         if (cloudTenantActor) {
           req.actor = {
             ...cloudTenantActor,
-            runId: runIdHeader ?? undefined,
+            runId,
           };
           next();
           return;
@@ -247,14 +299,14 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
             companyIds: memberships.map((row) => row.companyId),
             memberships,
             isInstanceAdmin: Boolean(roleRow),
-            runId: runIdHeader ?? undefined,
+            runId,
             source: "session",
           };
           next();
           return;
         }
       }
-      if (runIdHeader) req.actor.runId = runIdHeader;
+      if (runId) req.actor.runId = runId;
       next();
       return;
     }
@@ -279,7 +331,7 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
           memberships: access.memberships,
           isInstanceAdmin: access.isInstanceAdmin,
           keyId: boardKey.id,
-          runId: runIdHeader || undefined,
+          runId,
           source: "board_key",
         };
         next();
@@ -317,7 +369,28 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
         return;
       }
 
-      const normalizedRunIdHeader = normalizeOptionalString(runIdHeader);
+      const rawRunHeader = normalizeOptionalString(runIdHeader);
+      if (
+        rawRunHeader
+        && !isUuidLike(rawRunHeader)
+        && shouldAuditIgnoredAgentRunLabel({
+          companyId: claims.company_id,
+          agentId: claims.sub,
+          claimRunId: claims.run_id,
+          headerLabel: rawRunHeader,
+        })
+      ) {
+        await auditIgnoredAgentRunLabel(db, {
+          companyId: claims.company_id,
+          agentId: claims.sub,
+          claimRunId: claims.run_id,
+          headerLabel: rawRunHeader,
+          method: req.method,
+          url: req.originalUrl,
+        });
+      }
+
+      const normalizedRunIdHeader = normalizeOptionalString(runId);
       if (normalizedRunIdHeader && normalizedRunIdHeader !== claims.run_id) {
         await auditAgentJwtRunHeaderMismatch(db, {
           companyId: claims.company_id,
@@ -406,7 +479,7 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
         companyId: key.companyId,
         userId: responsibleUserId,
       }),
-      runId: runIdHeader || undefined,
+      runId,
       source: "agent_key",
     };
 

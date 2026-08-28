@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PERMISSION_KEYS } from "../constants.js";
+import { AGENT_ISSUE_CREATION_MODES, PERMISSION_KEYS } from "../constants.js";
 import { MAX_COMPANY_ATTACHMENT_MAX_BYTES } from "../constants.js";
 import {
   issueCommentAuthorTypeSchema,
@@ -41,6 +41,10 @@ export const portabilityFileEntrySchema = z.union([
 export const portabilityCompanyManifestEntrySchema = z.object({
   path: z.string().min(1),
   name: z.string().min(1),
+  issuePrefix: z.string().regex(/^[A-Z][A-Z0-9]{1,5}$/).nullable().default(null),
+  // Optional for bundles created before issue-intake governance existed. An
+  // absent value must not reset an existing company's policy during import.
+  agentIssueCreationMode: z.enum(AGENT_ISSUE_CREATION_MODES).optional(),
   description: z.string().nullable(),
   brandColor: z.string().nullable(),
   logoPath: z.string().nullable(),
@@ -280,6 +284,7 @@ export const portabilityTargetSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("new_company"),
     newCompanyName: z.string().min(1).optional().nullable(),
+    newCompanyIssuePrefix: z.string().regex(/^[A-Z][A-Z0-9]{1,5}$/).optional().nullable(),
   }),
   z.object({
     mode: z.literal("existing_company"),
