@@ -249,6 +249,7 @@ import {
 const MAX_ISSUE_COMMENT_LIMIT = 500;
 const updateIssueRouteSchema = updateIssueSchema.extend({
   interrupt: z.boolean().optional(),
+  expectedUpdatedAt: z.string().datetime().optional(),
 });
 
 function prefersMinimalIssueUpdateResponse(req: Request) {
@@ -9044,6 +9045,7 @@ export function issueRoutes(
       interrupt: interruptRequested,
       hiddenAt: hiddenAtRaw,
       onBehalfOfUserId: _requestedOnBehalfOfUserId,
+      expectedUpdatedAt,
       ...updateFields
     } = req.body;
     const reviewPolicyChangeRequested =
@@ -9575,10 +9577,25 @@ export function issueRoutes(
       Boolean(decision)
       || shouldRelayStop
       || persistReviewActivityTransactionally
-      || reviewPolicySensitiveMutationRequested;
+      || reviewPolicySensitiveMutationRequested
+      || Boolean(expectedUpdatedAt);
     try {
       if (shouldUseTransactionalIssueUpdate) {
         issue = await db.transaction(async (tx) => {
+          if (expectedUpdatedAt) {
+            const lockedExisting = await svc.getByIdForUpdate(id, tx);
+            if (!lockedExisting) return null;
+            const lockedUpdatedAt = lockedExisting.updatedAt instanceof Date
+              ? lockedExisting.updatedAt.toISOString()
+              : new Date(lockedExisting.updatedAt).toISOString();
+            if (lockedUpdatedAt !== expectedUpdatedAt) {
+              throw conflict("Issue changed after it was selected; refresh before updating", {
+                issueId: id,
+                expectedUpdatedAt,
+                actualUpdatedAt: lockedUpdatedAt,
+              });
+            }
+          }
           if (
             reviewPolicySensitiveMutationRequested
             && !(await assertLockedReviewPolicyAllowsMutation(tx))
