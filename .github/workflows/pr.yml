@@ -14,4 +14,4 @@ permissions:
 
 jobs:
   ci:
-    uses: paperclipai/paperclip/.github/workflows/pr-trusted.yml@c119c4bee6ebb9c81791d7a6994f1be06d7cc22b
+    uses: paperclipai/paperclip/.github/workflows/pr-trusted.yml@0e7011b85b4e9a91fa7ff280f7f03b49e4b93f0e
