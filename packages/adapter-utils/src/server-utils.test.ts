@@ -1863,6 +1863,10 @@ describe("renderPaperclipWakePrompt", () => {
     expect(prompt).toContain("Review request instructions:");
     expect(prompt).toContain("Please focus on edge cases and leave a short risk summary.");
     expect(prompt).toContain("You are waking as the active reviewer for this issue.");
+    expect(prompt).toContain("one atomic PATCH /api/issues/{issueId}");
+    expect(prompt).toContain("one paperclipUpdateIssue call");
+    expect(prompt).toContain("status done plus a non-empty comment to approve");
+    expect(prompt).toContain("Do not post the decision comment separately");
   });
 
   it("includes continuation and child issue summaries in structured wake context", () => {

@@ -1874,6 +1874,10 @@ export function renderPaperclipWakePrompt(
         `You are waking as the active ${executionStage.wakeRole} for this issue.`,
         "Do not execute the task itself or continue executor work.",
         "Review the issue and choose one of the allowed actions above.",
+        "Record the decision with one atomic PATCH /api/issues/{issueId}: use status done plus a non-empty comment to approve, or status in_progress plus a non-empty comment to request changes.",
+        "When Paperclip MCP is available, use one paperclipUpdateIssue call with issueId, status, and comment instead of raw HTTP.",
+        "The approve PATCH advances the current execution stage; it closes the issue only when this is the final stage.",
+        "Do not post the decision comment separately, and do not use status in_review for the decision.",
         "If you request changes, the workflow routes back to the stored return assignee.",
         "",
       );
